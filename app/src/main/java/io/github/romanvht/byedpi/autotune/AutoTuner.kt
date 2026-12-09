@@ -79,10 +79,10 @@ object AutoTuner {
             val cur = results.firstOrNull { it.command == current }
 
             var dnsNote = ""
-            val newDns = DnsPicker.pick(prefs.getStringNotNull("dns_ip", "1.1.1.1"))
-            if (newDns != null) {
-                prefs.edit(commit = true) { putString("dns_ip", newDns) }
-                dnsNote = ", DNS → $newDns"
+            val dns = DnsPicker.pick(prefs.getStringNotNull("dns_ip", "1.1.1.1"))
+            if (dns.newDns != null) {
+                prefs.edit(commit = true) { putString("dns_ip", dns.newDns) }
+                dnsNote = ", DNS → ${dns.newDns} (${dns.ranking.first().ms} мс)"
             }
 
             if (best.successPercentage < MIN_GOOD_PERCENT) {
@@ -122,7 +122,7 @@ object AutoTuner {
         }
     }
 
-    private fun status(context: Context, text: String) {
+    fun status(context: Context, text: String) {
         val time = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(Date())
         context.getPreferences().edit { putString(AutoKeys.LAST_STATUS, "$time — $text") }
     }

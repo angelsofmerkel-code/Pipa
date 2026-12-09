@@ -27,7 +27,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:banner="@mipmap/ic_banner"
-        android:label="Трахнем ПЫПУ"
+        android:label="PipaFuck v2.0"
         android:supportsRtl="true"
         android:theme="@style/Theme.ByeDPI"
         android:requestLegacyExternalStorage="true"
@@ -45,7 +45,7 @@
 
         <activity
             android:name=".autotune.AutoActivity"
-            android:label="Трахнем ПЫПУ"
+            android:label="PipaFuck v2.0"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

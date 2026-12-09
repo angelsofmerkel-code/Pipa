@@ -1,7 +1,9 @@
 package io.github.romanvht.byedpi.autotune
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -12,9 +14,39 @@ import java.util.Random
  * (провайдерская подмена DNS обычно отдаёт заглушку).
  */
 object DnsPicker {
+    data class Result(val server: String, val ms: Long)
+    data class Pick(val newDns: String?, val ranking: List<Result>)
+
+    /** Яндекс DNS исключён (по просьбе владельца): любой адрес 77.88.* не используется. */
+    fun isExcluded(ip: String) = ip.startsWith("77.88.")
+
     val CANDIDATES = listOf(
-        "77.88.8.8", "1.1.1.1", "8.8.8.8", "9.9.9.9", "94.140.14.14", "208.67.222.222",
-        "77.88.8.1", "1.0.0.1", "8.8.4.4",
+        // Cloudflare
+        "1.1.1.1", "1.0.0.1",
+        // Google
+        "8.8.8.8", "8.8.4.4",
+        // Quad9
+        "9.9.9.9", "149.112.112.112",
+        // AdGuard
+        "94.140.14.14", "94.140.15.15",
+        // OpenDNS
+        "208.67.222.222", "208.67.220.220",
+        // DNS.SB
+        "185.222.222.222", "45.11.45.11",
+        // Mullvad
+        "194.242.2.2",
+        // Control D
+        "76.76.2.0", "76.76.10.0",
+        // CleanBrowsing
+        "185.228.168.9", "185.228.169.9",
+        // DNS0.eu
+        "193.110.81.0", "185.253.5.0",
+        // Lumen (Level3)
+        "4.2.2.1", "4.2.2.2",
+        // Verisign / Neustar
+        "64.6.64.6", "156.154.70.1",
+        // Comss.one (российский; часть сервисов подменяет на свои прокси)
+        "83.220.169.155", "212.109.195.93",
     )
     private val NAMES = listOf("www.youtube.com", "i.ytimg.com")
     private val GOOGLE = listOf(
@@ -94,9 +126,22 @@ object DnsPicker {
         return total
     }
 
-    /** Возвращает DNS для установки, либо null, если менять не нужно / ничего не подошло. */
-    suspend fun pick(current: String): String? = withContext(Dispatchers.IO) {
-        if (current.isNotBlank() && score(current) != null) return@withContext null
-        CANDIDATES.mapNotNull { s -> score(s)?.let { s to it } }.minByOrNull { it.second }?.first
+    private fun scoreRetry(server: String): Long? = score(server) ?: score(server)
+
+    /** Проверяет все серверы параллельно; возвращает рабочие, быстрейшие первыми (мс — среднее на запрос). */
+    suspend fun rank(current: String): List<Result> = coroutineScope {
+        (CANDIDATES + current).filter { it.isNotBlank() && !isExcluded(it) }.distinct()
+            .map { s -> async(Dispatchers.IO) { scoreRetry(s)?.let { Result(s, it / NAMES.size) } } }
+            .awaitAll().filterNotNull().sortedBy { it.ms }
+    }
+
+    /** newDns != null — DNS нужно сменить. Текущий остаётся, если он рабочий и не сильно медленнее лучшего. */
+    suspend fun pick(current: String): Pick {
+        val ranking = rank(current)
+        if (ranking.isEmpty()) return Pick(null, ranking)
+        val best = ranking.first()
+        val cur = ranking.firstOrNull { it.server == current }
+        val keep = cur != null && cur.ms <= best.ms * 13 / 10 + 10
+        return Pick(if (keep || best.server == current) null else best.server, ranking)
     }
 }

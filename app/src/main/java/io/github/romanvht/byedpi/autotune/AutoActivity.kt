@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -17,6 +18,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.romanvht.byedpi.R
 import io.github.romanvht.byedpi.activities.MainActivity
 import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.data.Mode
@@ -63,19 +65,33 @@ class AutoActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(pad * 2, pad, pad * 2, pad)
         }
-        val title = TextView(this).apply {
-            text = "Трахнем ПЫПУ"
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.pipafuck_logo)
+            val size = (96 * resources.displayMetrics.density).toInt()
+            layoutParams = LinearLayout.LayoutParams(size, size).also { it.rightMargin = pad }
+        }
+        val titleText = TextView(this).apply {
+            text = "PipaFuck v2.0"
             textSize = 30f
             typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(logo)
+            addView(titleText)
         }
         info = TextView(this).apply { textSize = 18f; setPadding(0, pad / 2, 0, pad / 2) }
         toggleBtn = button { toggle() }
         autoBtn = button { toggleAuto() }
         val quick = button("Подобрать стратегию сейчас (быстро)") { startTune(false) }
         val full = button("Полный перебор всех стратегий") { startTune(true) }
+        val dnsBtn = button("Подобрать DNS (без Яндекса)") { tuneDns() }
+        val listBtn = button("Обновить списки стратегий из интернета") { refreshLists() }
         val adv = button("Расширенные настройки") { startActivity(Intent(this, MainActivity::class.java)) }
 
-        listOf(title, info, toggleBtn, quick, full, autoBtn, adv).forEach { root.addView(it) }
+        listOf(title, info, toggleBtn, quick, full, dnsBtn, listBtn, autoBtn, adv).forEach { root.addView(it) }
         setContentView(ScrollView(this).apply { addView(root) })
         toggleBtn.requestFocus()
 
@@ -112,6 +128,12 @@ class AutoActivity : AppCompatActivity() {
         }
         sb.appendLine("Стратегия: ${prefs.getCmdArgs()}")
         sb.appendLine("DNS: ${prefs.getStringNotNull("dns_ip", "1.1.1.1")}")
+        val lf = prefs.getLong(AutoKeys.LAST_FETCH, 0L)
+        sb.appendLine(
+            if (lf == 0L) "Списки стратегий: ещё не загружались"
+            else "Списки стратегий: ${prefs.getInt(AutoKeys.REMOTE_COUNT, 0)} шт., обновлено " +
+                java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(lf))
+        )
         sb.appendLine("Последний подбор: ${prefs.getString(AutoKeys.LAST_STATUS, "ещё не было")}")
         info.text = sb.toString()
         toggleBtn.text = if (running()) "Выключить обход" else "Включить обход"
@@ -151,6 +173,44 @@ class AutoActivity : AppCompatActivity() {
         }
         AutoScheduler.tuneNow(this, full)
         Toast.makeText(this, "Подбор запущен. Это займёт несколько минут", Toast.LENGTH_LONG).show()
+    }
+
+    private fun refreshLists() {
+        lifecycleScope.launch {
+            val r = StrategySources.refresh(applicationContext)
+            Toast.makeText(
+                this@AutoActivity,
+                when (r) {
+                    true -> "Списки обновлены, есть новые стратегии"
+                    false -> "Списки загружены, новых стратегий нет"
+                    null -> "Нет доступа к источникам"
+                },
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun tuneDns() {
+        lifecycleScope.launch {
+            Toast.makeText(this@AutoActivity, "Проверяю DNS-серверы…", Toast.LENGTH_SHORT).show()
+            val prefs = getPreferences()
+            val p = DnsPicker.pick(prefs.getStringNotNull("dns_ip", "1.1.1.1"))
+            if (p.ranking.isEmpty()) {
+                Toast.makeText(this@AutoActivity, "Ни один DNS не ответил", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val best = p.ranking.first()
+            val top3 = p.ranking.take(3).joinToString { "${it.server} ${it.ms} мс" }
+            if (p.newDns != null) {
+                prefs.edit(commit = true) { putString("dns_ip", p.newDns) }
+                if (running()) ServiceManager.restart(applicationContext, prefs.mode())
+                AutoTuner.status(applicationContext, "DNS → ${best.server} ($top3)")
+                Toast.makeText(this@AutoActivity, "DNS: ${best.server}, рабочих серверов: ${p.ranking.size}", Toast.LENGTH_LONG).show()
+            } else {
+                AutoTuner.status(applicationContext, "DNS без изменений ($top3)")
+                Toast.makeText(this@AutoActivity, "Текущий DNS уже хорош", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun sendAction(action: String, mode: Mode) {

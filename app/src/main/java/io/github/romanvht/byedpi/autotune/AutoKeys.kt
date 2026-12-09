@@ -7,5 +7,6 @@ object AutoKeys {
     const val LAST_FETCH = "auto_last_fetch"
     const val LAST_TUNE = "auto_last_tune"
     const val NEXT_TRY = "auto_next_try"
+    const val REMOTE_COUNT = "auto_remote_count"
     const val LAST_STATUS = "auto_last_status"
 }

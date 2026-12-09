@@ -22,6 +22,7 @@ object StrategySources {
     private const val UPSTREAM_REPO = "romanvht/ByeByeDPI"
     private const val UPSTREAM_BRANCH = "main"
     private const val OWN_PATH = "strategies/custom.list"
+    private const val SOURCES_PATH = "strategies/sources.txt"
 
     private val TOKEN = Regex("^[-A-Za-z0-9:+,._=\"{}]+$")
     private val DENIED_SHORT = setOf('i', 'p', 'I', 'w', 'D', 'E', 'x')
@@ -86,12 +87,25 @@ object StrategySources {
                 break
             }
         }
+        // Дополнительные источники: ссылки из strategies/sources.txt в вашем репозитории (до 10 штук, только https)
+        if (BuildConfig.STRATEGIES_REPO.isNotBlank()) {
+            val list = mirrors(BuildConfig.STRATEGIES_REPO, BuildConfig.STRATEGIES_BRANCH, SOURCES_PATH)
+                .firstNotNullOfOrNull { download(it) }
+            list?.lineSequence()?.map { it.trim() }
+                ?.filter { it.startsWith("https://") }?.distinct()?.take(10)
+                ?.forEach { u ->
+                    download(u)?.let { all += parse(it); any = true }
+                }
+        }
         if (!any) return@withContext null
         val file = File(context.filesDir, CACHE_FILE)
         val old = if (file.exists()) file.readText() else ""
         val new = all.joinToString("\n")
         file.writeText(new)
-        context.getPreferences().edit { putLong(AutoKeys.LAST_FETCH, System.currentTimeMillis()) }
+        context.getPreferences().edit {
+            putLong(AutoKeys.LAST_FETCH, System.currentTimeMillis())
+            putInt(AutoKeys.REMOTE_COUNT, all.size)
+        }
         old != new
     }
 
@@ -120,6 +134,32 @@ object StrategySources {
         val top = readTop(context)
         val list = if (full || top.isEmpty()) everything
         else (top + remote.filter { it !in builtin }).distinct()
-        return (listOf(current).filter { it.isNotBlank() } + list).distinct()
+        return (listOf(current).filter { it.isNotBlank() } + list + mutants(top)).distinct()
+    }
+
+    private val NUM = Regex("^(-[dsofrt])(-?\\d+)([+a-z,]*)$")
+
+    /** «Самообучение»: варианты лучших стратегий с чуть изменёнными числовыми параметрами (позиции, TTL). */
+    fun mutants(best: List<String>, limit: Int = 24): List<String> {
+        val out = mutableListOf<String>()
+        for (cmd in best.take(3)) {
+            val tokens = cmd.trim().split(Regex("\\s+"))
+            val variants = mutableListOf<String>()
+            tokens.forEachIndexed { i, t ->
+                val m = NUM.matchEntire(t) ?: return@forEachIndexed
+                val n = m.groupValues[2].toIntOrNull() ?: return@forEachIndexed
+                if (n == 0) return@forEachIndexed
+                for (d in intArrayOf(-2, -1, 1, 2)) {
+                    val nn = n + d
+                    if (nn == 0 || (nn > 0) != (n > 0) || Math.abs(nn) > 500) continue
+                    val copy = tokens.toMutableList()
+                    copy[i] = m.groupValues[1] + nn + m.groupValues[3]
+                    variants += copy.joinToString(" ")
+                }
+            }
+            variants.shuffle()
+            out += variants.take(limit / 3)
+        }
+        return out.filter { isValid(it) }.distinct()
     }
 }
