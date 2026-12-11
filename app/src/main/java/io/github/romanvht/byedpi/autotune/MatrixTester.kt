@@ -22,7 +22,8 @@ import javax.net.ssl.SSLSocketFactory
  * а к ciadpi приложение подключается уже по IP (SOCKS5 CONNECT), TLS идёт с настоящим SNI.
  */
 object MatrixTester {
-    data class Cell(val command: String, val dns: String, val ok: Int, val total: Int, val avgMs: Long) {
+    data class Cell(val command: String, val dns: String, val ok: Int, val total: Int, val avgMs: Long,
+                    val okHosts: Set<String> = emptySet()) {
         val percent: Int get() = if (total == 0) 0 else ok * 100 / total
     }
 
@@ -79,9 +80,11 @@ object MatrixTester {
                         }.awaitAll()
                     }
                     val okTimes = results.filter { it.first }.map { it.second }
+                    val okSet = hosts.indices.filter { results[it].first }.map { hosts[it] }.toSet()
                     cells += Cell(
                         command, dns, okTimes.size, hosts.size,
                         if (okTimes.isEmpty()) Long.MAX_VALUE / 4 else okTimes.sum() / okTimes.size,
+                        okSet,
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

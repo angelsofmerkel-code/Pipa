@@ -163,7 +163,7 @@ object StrategySources {
         return out.filter { isValid(it) }.distinct()
     }
 
-    private fun groups(cmd: String): List<List<String>> {
+    fun groups(cmd: String): List<List<String>> {
         val out = mutableListOf<MutableList<String>>()
         for (t in cmd.trim().split(Regex("\\s+"))) {
             if (t.startsWith("-") && t.length > 1 && !t[1].isDigit() || out.isEmpty()) out += mutableListOf(t)
@@ -172,7 +172,7 @@ object StrategySources {
         return out
     }
 
-    private fun flagOf(group: List<String>): String =
+    fun flagOf(group: List<String>): String =
         if (group[0].startsWith("--")) group[0].substringBefore('=') else group[0].take(2)
 
     /**
