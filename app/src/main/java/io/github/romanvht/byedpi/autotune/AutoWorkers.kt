@@ -25,6 +25,14 @@ object AutoScheduler {
         WorkManager.getInstance(context).cancelUniqueWork("auto_health")
     }
 
+    fun tuneProblem(context: Context, problem: Problem) {
+        val req = OneTimeWorkRequestBuilder<TuneWorker>()
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .setInputData(workDataOf("problem" to problem.name))
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(TUNE, ExistingWorkPolicy.KEEP, req)
+    }
+
     fun tuneNow(context: Context, full: Boolean) {
         val req = OneTimeWorkRequestBuilder<TuneWorker>()
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
@@ -36,7 +44,9 @@ object AutoScheduler {
 
 class TuneWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        AutoTuner.run(applicationContext, inputData.getBoolean("full", false))
+        val problem = inputData.getString("problem")?.let { n -> Problem.values().firstOrNull { it.name == n } }
+        if (problem != null) AutoTuner.runProblem(applicationContext, problem)
+        else AutoTuner.run(applicationContext, inputData.getBoolean("full", false))
         return Result.success()
     }
 

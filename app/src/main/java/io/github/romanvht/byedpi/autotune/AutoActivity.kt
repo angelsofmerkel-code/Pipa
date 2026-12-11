@@ -125,6 +125,15 @@ class AutoActivity : AppCompatActivity() {
         val quick = styled("Подобрать стратегию (быстро)", Style.NORMAL) { startTune(false) }
         val full = styled("Полный перебор стратегий × DNS", Style.NORMAL) { startTune(true) }
         stopBtn = styled("Остановить подбор", Style.DANGER) { AutoTuner.cancel() }
+        val problemsLabel = TextView(this).apply {
+            text = "Если после подбора есть проблемы с YouTube:"
+            textSize = 14f
+            setTextColor(c("#D6C9F0"))
+            setPadding(0, dp(14f).toInt(), 0, 0)
+        }
+        val pForever = styled("Грузится вечно", Style.NORMAL) { startProblem(Problem.FOREVER) }
+        val pStutter = styled("Идёт рывками", Style.NORMAL) { startProblem(Problem.STUTTER) }
+        val pHighQ = styled("Тормозит в высоком качестве", Style.NORMAL) { startProblem(Problem.HIGHQ) }
         val dnsBtn = styled("Подобрать DNS", Style.NORMAL) { tuneDns() }
         val listBtn = styled("Обновить списки стратегий", Style.NORMAL) { refreshLists() }
         val adv = styled("Расширенные настройки", Style.NORMAL) {
@@ -133,7 +142,8 @@ class AutoActivity : AppCompatActivity() {
         val right = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
-            listOf(toggleBtn, quick, full, stopBtn, dnsBtn, listBtn, adv).forEach { addView(it) }
+            listOf(toggleBtn, quick, full, stopBtn, problemsLabel, pForever, pStutter, pHighQ, dnsBtn, listBtn, adv)
+                .forEach { addView(it) }
         }
 
         val root = LinearLayout(this).apply {
@@ -301,6 +311,19 @@ class AutoActivity : AppCompatActivity() {
         Toast.makeText(
             this,
             if (full) "Полный перебор запущен. Это может занять 15–30 минут" else "Подбор запущен. Это займёт несколько минут",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    private fun startProblem(problem: Problem) {
+        if (TestService.isRunning || AutoTuner.isBusy) {
+            Toast.makeText(this, "Подбор уже идёт", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AutoScheduler.tuneProblem(this, problem)
+        Toast.makeText(
+            this,
+            "«${problem.title}»: запускаю точечную донастройку (обход отключится на несколько минут)",
             Toast.LENGTH_LONG
         ).show()
     }

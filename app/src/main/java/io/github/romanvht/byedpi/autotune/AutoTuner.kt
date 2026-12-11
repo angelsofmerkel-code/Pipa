@@ -36,14 +36,14 @@ object AutoTuner {
     private const val DNS_IN_MATRIX = 8
 
     private val running = AtomicBoolean(false)
-    @Volatile private var cancelled = false
+    @Volatile internal var cancelled = false
     @Volatile var progress: String = ""
-        private set
+        internal set
 
     @Volatile var stepDone: Int = 0
-        private set
+        internal set
     @Volatile var stepTotal: Int = 0
-        private set
+        internal set
 
     val isBusy: Boolean get() = running.get()
 
@@ -54,7 +54,12 @@ object AutoTuner {
         TestService.stop()
     }
 
-    suspend fun run(context: Context, full: Boolean): Outcome {
+    suspend fun run(context: Context, full: Boolean): Outcome = guarded(context) { tune(it, full) }
+
+    suspend fun runProblem(context: Context, problem: Problem): Outcome =
+        guarded(context) { ProblemTuner.tune(it, problem) }
+
+    private suspend fun guarded(context: Context, block: suspend (Context) -> Outcome): Outcome {
         if (!running.compareAndSet(false, true)) return Outcome.BUSY
         cancelled = false
         val app = context.applicationContext
@@ -63,7 +68,7 @@ object AutoTuner {
         val wasRunning = NativeEngine.running(app) != null
         var outcome = Outcome.FAILED
         try {
-            outcome = tune(app, full)
+            outcome = block(app)
         } catch (e: Exception) {
             status(app, "Ошибка подбора: ${e.message}")
         } finally {
@@ -109,12 +114,29 @@ object AutoTuner {
     private fun bestOf(cells: List<MatrixTester.Cell>): MatrixTester.Cell? =
         cells.sortedWith(order(reach(cells))).firstOrNull()
 
+    private val YT_WORDS = listOf("youtube", "youtu.be", "googlevideo", "ytimg", "ggpht", "googleapis", "googleusercontent")
+
+    /** Только YouTube: ~8 сайтов самого сервиса/API/картинок + ~6 серверов видео googlevideo. */
     private fun pickHosts(app: Context): List<String> {
-        val all = DomainListUtils.getActiveDomains(app).map { MatrixTester.hostOf(it) }
-            .filter { it.contains('.') }.distinct().shuffled(Random(7))
-        val yt = listOf("youtube", "googlevideo", "ytimg", "ggpht", "youtu.be", "gstatic", "googleapis")
-        val ytHosts = all.filter { h -> yt.any { h.contains(it) } }.take(9)
-        return (ytHosts + all.filter { it !in ytHosts }.take(12 - ytHosts.size)).take(12)
+        fun fromAsset(name: String) = try {
+            app.assets.open(name).bufferedReader().readLines().map { it.trim() }.filter { it.isNotEmpty() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val active = DomainListUtils.getActiveDomains(app).map { MatrixTester.hostOf(it) }
+        val all = (active + fromAsset("proxytest_youtube.sites").map { MatrixTester.hostOf(it) } +
+            fromAsset("proxytest_googlevideo.sites").map { MatrixTester.hostOf(it) })
+            .filter { h -> h.contains('.') && YT_WORDS.any { h.contains(it) } }.distinct()
+        val video = all.filter { it.contains("googlevideo") && it.contains("---") }.shuffled(Random(7)).take(6)
+        val service = all.filter { it !in video && !it.contains("---") }.take(14 - video.size)
+        return service + video
+    }
+
+    /** На время подбора проверяем только списки YouTube и googlevideo — остальное не нужно. */
+    private fun focusOnYoutube(app: Context) {
+        DomainListUtils.syncLists(app)
+        val lists = DomainListUtils.getAllLists(app)
+        DomainListUtils.saveLists(app, lists.map { it.copy(isActive = it.id == "youtube" || it.id == "googlevideo") })
     }
 
     private suspend fun tune(app: Context, full: Boolean): Outcome {
@@ -132,7 +154,7 @@ object AutoTuner {
         if (dnsRank.any { it.server == currentDns } && currentDns !in dnsForMatrix) dnsForMatrix += currentDns
         if (cancelled) return Outcome.CANCELLED
 
-        withContext(Dispatchers.IO) { DomainListUtils.syncLists(app) }
+        withContext(Dispatchers.IO) { focusOnYoutube(app) }
         val cfg = NativeEngine.configuration(app)
         val hosts = pickHosts(app)
 
