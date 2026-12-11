@@ -162,4 +162,73 @@ object StrategySources {
         }
         return out.filter { isValid(it) }.distinct()
     }
+
+    private fun groups(cmd: String): List<List<String>> {
+        val out = mutableListOf<MutableList<String>>()
+        for (t in cmd.trim().split(Regex("\\s+"))) {
+            if (t.startsWith("-") && t.length > 1 && !t[1].isDigit() || out.isEmpty()) out += mutableListOf(t)
+            else out.last() += t
+        }
+        return out
+    }
+
+    private fun flagOf(group: List<String>): String =
+        if (group[0].startsWith("--")) group[0].substringBefore('=') else group[0].take(2)
+
+    /**
+     * «Додумывание» новых стратегий из лучших найденных: числовые мутации, замена типа обхода (split↔disorder)
+     * и скрещивание параметров двух родителей. Возвращает только ещё не проверенные и допустимые команды.
+     */
+    fun evolve(parents: List<String>, tried: Set<String>, limit: Int = 40): List<String> {
+        val rnd = java.util.Random()
+        val base = parents.distinct().take(6)
+        val numeric = mutableListOf<String>()
+        val swaps = mutableListOf<String>()
+        val crosses = mutableListOf<String>()
+
+        for (cmd in base) {
+            val tokens = cmd.trim().split(Regex("\\s+"))
+            tokens.forEachIndexed { i, t ->
+                val m = NUM.matchEntire(t)
+                if (m != null) {
+                    val n = m.groupValues[2].toIntOrNull()
+                    if (n != null && n != 0) {
+                        for (d in intArrayOf(-4, -2, -1, 1, 2, 4)) {
+                            val nn = n + d
+                            if (nn == 0 || (nn > 0) != (n > 0) || Math.abs(nn) > 500) continue
+                            val copy = tokens.toMutableList()
+                            copy[i] = m.groupValues[1] + nn + m.groupValues[3]
+                            numeric += copy.joinToString(" ")
+                        }
+                    }
+                }
+                val sw = Regex("^-([sd])(.*)$").matchEntire(t)
+                if (sw != null) {
+                    val copy = tokens.toMutableList()
+                    copy[i] = "-" + (if (sw.groupValues[1] == "s") "d" else "s") + sw.groupValues[2]
+                    swaps += copy.joinToString(" ")
+                }
+            }
+        }
+        for (a in base) for (b in base) {
+            if (a == b) continue
+            val ga = groups(a)
+            val gb = groups(b)
+            for (g in gb) {
+                val f = flagOf(g)
+                val idx = ga.indexOfFirst { flagOf(it) == f }
+                val merged = ga.toMutableList()
+                if (idx >= 0) merged[idx] = g else merged += listOf(g)
+                crosses += merged.joinToString(" ") { it.joinToString(" ") }
+            }
+        }
+        val pools = listOf(numeric, swaps, crosses).map { l -> l.filter { isValid(it) && it !in tried }.distinct().shuffled(rnd) }
+        val out = linkedSetOf<String>()
+        var k = 0
+        while (out.size < limit && pools.any { k < it.size }) {
+            for (p in pools) if (k < p.size && out.size < limit) out += p[k]
+            k++
+        }
+        return out.toList()
+    }
 }

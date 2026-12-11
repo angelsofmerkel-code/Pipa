@@ -1,11 +1,17 @@
 package io.github.romanvht.byedpi.autotune
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.VpnService
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -35,15 +41,22 @@ import io.github.romanvht.byedpi.utility.mode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Главный экран для ТВ: крупные кнопки, управление пультом (D-pad). */
+/** Главный экран для ТВ: крупный анимированный логотип, стильные кнопки, управление пультом (D-pad). */
 class AutoActivity : AppCompatActivity() {
     private lateinit var info: TextView
     private lateinit var toggleBtn: Button
-    private lateinit var autoBtn: Button
+    private lateinit var stopBtn: Button
+    private val animators = mutableListOf<ObjectAnimator>()
+    private var styledRunning: Boolean? = null
+
+    private enum class Style { NORMAL, ON, OFF, DANGER }
 
     private val vpnLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) sendAction(START_ACTION, getPreferences().mode())
     }
+
+    private fun dp(v: Float) = v * resources.displayMetrics.density
+    private fun c(hex: String) = Color.parseColor(hex)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,47 +65,74 @@ class AutoActivity : AppCompatActivity() {
         if (!prefs.getBoolean(AutoKeys.INIT, false)) {
             prefs.edit(commit = true) {
                 putBoolean(AutoKeys.INIT, true)
-                putBoolean(AutoKeys.ENABLED, true)
-                putBoolean(AutoKeys.KEEP_ON, true)
                 putBoolean("autostart", true)
                 putBoolean("byedpi_enable_cmd_settings", true)
             }
         }
-        if (prefs.getBoolean(AutoKeys.ENABLED, true)) AutoScheduler.schedule(this)
+        // Автоматики в фоне больше нет — убираем периодическую задачу, оставшуюся от старых версий.
+        AutoScheduler.cancelLegacy(this)
 
-        val pad = (24 * resources.displayMetrics.density).toInt()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad * 2, pad, pad * 2, pad)
-        }
+        val pad = dp(24f).toInt()
+
+        // ---------- левая колонка: логотип + статус ----------
+        val logoSize = dp(260f).toInt()
         val logo = ImageView(this).apply {
             setImageResource(R.drawable.pipafuck_logo)
-            val size = (96 * resources.displayMetrics.density).toInt()
-            layoutParams = LinearLayout.LayoutParams(size, size).also { it.rightMargin = pad }
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(logoSize, logoSize)
         }
+        setupLogoAnimation(logo)
         val titleText = TextView(this).apply {
             text = "PipaFuck v2.0"
-            textSize = 30f
+            textSize = 32f
             typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER_VERTICAL
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, pad / 2, 0, pad / 3)
         }
-        val title = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        info = TextView(this).apply {
+            textSize = 16f
+            setTextColor(c("#D6C9F0"))
+            setLineSpacing(0f, 1.15f)
+        }
+        val left = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(pad, pad, pad, pad)
             addView(logo)
             addView(titleText)
+            addView(info)
         }
-        info = TextView(this).apply { textSize = 18f; setPadding(0, pad / 2, 0, pad / 2) }
-        toggleBtn = button { toggle() }
-        autoBtn = button { toggleAuto() }
-        val quick = button("Подобрать стратегию сейчас (быстро)") { startTune(false) }
-        val full = button("Полный перебор всех стратегий") { startTune(true) }
-        val dnsBtn = button("Подобрать DNS (без Яндекса)") { tuneDns() }
-        val listBtn = button("Обновить списки стратегий из интернета") { refreshLists() }
-        val adv = button("Расширенные настройки") { startActivity(Intent(this, MainActivity::class.java)) }
 
-        listOf(title, info, toggleBtn, quick, full, dnsBtn, listBtn, autoBtn, adv).forEach { root.addView(it) }
-        setContentView(ScrollView(this).apply { addView(root) })
+        // ---------- правая колонка: кнопки ----------
+        toggleBtn = styled("", Style.OFF, 24f) { toggle() }
+        val quick = styled("Подобрать стратегию (быстро)", Style.NORMAL) { startTune(false) }
+        val full = styled("Полный перебор стратегий × DNS", Style.NORMAL) { startTune(true) }
+        stopBtn = styled("Остановить подбор", Style.DANGER) { AutoTuner.cancel() }
+        val dnsBtn = styled("Подобрать DNS", Style.NORMAL) { tuneDns() }
+        val listBtn = styled("Обновить списки стратегий", Style.NORMAL) { refreshLists() }
+        val adv = styled("Расширенные настройки", Style.NORMAL) {
+            startActivity(Intent(this, MainActivity::class.java))
+        }
+        val right = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            listOf(toggleBtn, quick, full, stopBtn, dnsBtn, listBtn, adv).forEach { addView(it) }
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(c("#0B0614"))
+            addView(
+                ScrollView(this@AutoActivity).apply { addView(left) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 4f)
+            )
+            addView(
+                ScrollView(this@AutoActivity).apply { addView(right) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 5f)
+            )
+        }
+        setContentView(root)
         toggleBtn.requestFocus()
 
         lifecycleScope.launch {
@@ -105,14 +145,80 @@ class AutoActivity : AppCompatActivity() {
         }
     }
 
-    private fun button(label: String = "", onClick: () -> Unit) = Button(this).apply {
+    override fun onResume() {
+        super.onResume()
+        animators.forEach { it.start() }
+    }
+
+    override fun onPause() {
+        animators.forEach { it.cancel() }
+        super.onPause()
+    }
+
+    // ---------- анимация логотипа: «полёт на метле» — плавание, наклон и пульсация ----------
+    private fun setupLogoAnimation(logo: ImageView) {
+        fun anim(prop: String, from: Float, to: Float, ms: Long) =
+            ObjectAnimator.ofFloat(logo, prop, from, to).apply {
+                duration = ms
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                interpolator = AccelerateDecelerateInterpolator()
+            }
+        animators += anim("translationY", -dp(12f), dp(12f), 2300)
+        animators += anim("rotation", -4f, 4f, 2900)
+        animators += anim("scaleX", 0.96f, 1.05f, 1900)
+        animators += anim("scaleY", 0.96f, 1.05f, 1900)
+    }
+
+    // ---------- стильные кнопки ----------
+    private fun shape(c1: String, c2: String, stroke: String, strokeDp: Float) =
+        GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(c(c1), c(c2))).apply {
+            cornerRadius = dp(20f)
+            setStroke(dp(strokeDp).toInt(), c(stroke))
+        }
+
+    private fun applyStyle(b: Button, style: Style) {
+        val (n, f, p) = when (style) {
+            Style.NORMAL -> Triple(
+                shape("#2B1659", "#4A22A0", "#6D3AD6", 2f),
+                shape("#6D2BD9", "#B14BFF", "#FFFFFF", 4f),
+                shape("#1E0F40", "#35197A", "#6D3AD6", 2f),
+            )
+            Style.OFF -> Triple(
+                shape("#8A2BE2", "#E5239F", "#FF6AD5", 2f),
+                shape("#A44BFF", "#FF4FC0", "#FFFFFF", 4f),
+                shape("#5E1CA8", "#A5176F", "#FF6AD5", 2f),
+            )
+            Style.ON, Style.DANGER -> Triple(
+                shape("#7A1020", "#C0262D", "#FF6B6B", 2f),
+                shape("#B3202F", "#FF4D4D", "#FFFFFF", 4f),
+                shape("#52101A", "#8A1B21", "#FF6B6B", 2f),
+            )
+        }
+        b.background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), p)
+            addState(intArrayOf(android.R.attr.state_focused), f)
+            addState(intArrayOf(), n)
+        }
+    }
+
+    private fun styled(label: String, style: Style, size: Float = 19f, onClick: () -> Unit) = Button(this).apply {
         text = label
-        textSize = 20f
+        textSize = size
         setAllCaps(false)
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(Color.WHITE)
         isFocusable = true
         gravity = Gravity.CENTER
+        stateListAnimator = null
+        minimumHeight = dp(64f).toInt()
+        setPadding(dp(24f).toInt(), dp(14f).toInt(), dp(24f).toInt(), dp(14f).toInt())
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            .also { it.topMargin = 12 }
+            .also { it.topMargin = dp(12f).toInt() }
+        applyStyle(this, style)
+        setOnFocusChangeListener { v, hasFocus ->
+            v.animate().scaleX(if (hasFocus) 1.04f else 1f).scaleY(if (hasFocus) 1.04f else 1f).setDuration(120).start()
+        }
         setOnClickListener { onClick() }
     }
 
@@ -121,10 +227,15 @@ class AutoActivity : AppCompatActivity() {
     private fun render() {
         val prefs = getPreferences()
         val t = TestService.state.value
+        val busy = t.isRunning || AutoTuner.isBusy
+        val on = running()
         val sb = StringBuilder()
-        sb.appendLine(if (running()) "● Обход ВКЛЮЧЁН" else "○ Обход выключен")
-        if (t.isRunning || AutoTuner.isBusy) {
-            sb.appendLine("⏳ Идёт подбор стратегии: ${t.currentStrategy} из ${t.strategies.size} (обход на время теста отключается)")
+        sb.appendLine(if (on) "● Обход ВКЛЮЧЁН" else "○ Обход выключен")
+        if (busy) {
+            val p = AutoTuner.progress
+            sb.appendLine("⏳ " + p.ifEmpty { "Идёт подбор…" })
+            if (t.isRunning) sb.appendLine("   тест стратегии ${t.currentStrategy} из ${t.strategies.size}")
+            sb.appendLine("   (на время подбора обход отключается)")
         }
         sb.appendLine("Стратегия: ${prefs.getCmdArgs()}")
         sb.appendLine("DNS: ${prefs.getStringNotNull("dns_ip", "1.1.1.1")}")
@@ -135,18 +246,23 @@ class AutoActivity : AppCompatActivity() {
                 java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(lf))
         )
         sb.appendLine("Последний подбор: ${prefs.getString(AutoKeys.LAST_STATUS, "ещё не было")}")
+        val matrix = prefs.getString(AutoKeys.MATRIX, "") ?: ""
+        if (matrix.isNotEmpty()) sb.appendLine("Лучшие пары:\n$matrix")
         info.text = sb.toString()
-        toggleBtn.text = if (running()) "Выключить обход" else "Включить обход"
-        autoBtn.text = "Автоподбор: " + if (prefs.getBoolean(AutoKeys.ENABLED, true)) "ВКЛЮЧЁН" else "выключен"
+
+        toggleBtn.text = if (on) "Выключить обход" else "Включить обход (натянуть)"
+        if (styledRunning != on) {
+            applyStyle(toggleBtn, if (on) Style.ON else Style.OFF)
+            styledRunning = on
+        }
+        stopBtn.visibility = if (busy) android.view.View.VISIBLE else android.view.View.GONE
     }
 
     private fun toggle() {
         val prefs = getPreferences()
         if (running()) {
-            prefs.edit { putBoolean(AutoKeys.KEEP_ON, false) }
             sendAction(STOP_ACTION, appStatus.second)
         } else {
-            prefs.edit { putBoolean(AutoKeys.KEEP_ON, true) }
             val mode = prefs.mode()
             if (mode == Mode.VPN) {
                 val intent = VpnService.prepare(this)
@@ -159,20 +275,17 @@ class AutoActivity : AppCompatActivity() {
         }
     }
 
-    private fun toggleAuto() {
-        val prefs = getPreferences()
-        val on = !prefs.getBoolean(AutoKeys.ENABLED, true)
-        prefs.edit { putBoolean(AutoKeys.ENABLED, on) }
-        if (on) AutoScheduler.schedule(this) else AutoScheduler.cancel(this)
-    }
-
     private fun startTune(full: Boolean) {
         if (TestService.isRunning || AutoTuner.isBusy) {
             Toast.makeText(this, "Подбор уже идёт", Toast.LENGTH_SHORT).show()
             return
         }
         AutoScheduler.tuneNow(this, full)
-        Toast.makeText(this, "Подбор запущен. Это займёт несколько минут", Toast.LENGTH_LONG).show()
+        Toast.makeText(
+            this,
+            if (full) "Полный перебор запущен. Это может занять 15–30 минут" else "Подбор запущен. Это займёт несколько минут",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun refreshLists() {
@@ -191,6 +304,10 @@ class AutoActivity : AppCompatActivity() {
     }
 
     private fun tuneDns() {
+        if (TestService.isRunning || AutoTuner.isBusy) {
+            Toast.makeText(this, "Дождитесь окончания подбора", Toast.LENGTH_SHORT).show()
+            return
+        }
         lifecycleScope.launch {
             Toast.makeText(this@AutoActivity, "Проверяю DNS-серверы…", Toast.LENGTH_SHORT).show()
             val prefs = getPreferences()

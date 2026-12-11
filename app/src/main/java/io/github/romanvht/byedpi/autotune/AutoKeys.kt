@@ -8,5 +8,6 @@ object AutoKeys {
     const val LAST_TUNE = "auto_last_tune"
     const val NEXT_TRY = "auto_next_try"
     const val REMOTE_COUNT = "auto_remote_count"
+    const val MATRIX = "auto_last_matrix"
     const val LAST_STATUS = "auto_last_status"
 }

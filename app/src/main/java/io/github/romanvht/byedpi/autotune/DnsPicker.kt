@@ -25,10 +25,10 @@ object DnsPicker {
         "1.1.1.1", "1.0.0.1",
         // Google
         "8.8.8.8", "8.8.4.4",
-        // Quad9
-        "9.9.9.9", "149.112.112.112",
-        // AdGuard
-        "94.140.14.14", "94.140.15.15",
+        // Quad9 (с фильтром и без)
+        "9.9.9.9", "149.112.112.112", "9.9.9.10", "149.112.112.10",
+        // AdGuard (с блокировкой рекламы и без)
+        "94.140.14.14", "94.140.15.15", "94.140.14.140", "94.140.14.141",
         // OpenDNS
         "208.67.222.222", "208.67.220.220",
         // DNS.SB
@@ -42,9 +42,14 @@ object DnsPicker {
         // DNS0.eu
         "193.110.81.0", "185.253.5.0",
         // Lumen (Level3)
-        "4.2.2.1", "4.2.2.2",
-        // Verisign / Neustar
-        "64.6.64.6", "156.154.70.1",
+        "4.2.2.1", "4.2.2.2", "4.2.2.3", "4.2.2.4",
+        // Verisign / Neustar / Dyn
+        "64.6.64.6", "64.6.65.6", "156.154.70.1", "156.154.71.1", "216.146.35.35", "216.146.36.36",
+        // Comodo, SafeDNS, Hurricane Electric
+        "8.26.56.26", "8.20.247.20", "195.46.39.39", "195.46.39.40", "74.82.42.42",
+        // DNS.WATCH, UncensoredDNS, LibreDNS, Alternate DNS, Quad101, NextDNS
+        "84.200.69.80", "84.200.70.40", "91.239.100.100", "89.233.43.71", "116.202.176.26",
+        "76.76.19.19", "76.223.122.150", "101.101.101.101", "45.90.28.0", "45.90.30.0",
         // Comss.one (российский; часть сервисов подменяет на свои прокси)
         "83.220.169.155", "212.109.195.93",
     )
@@ -54,7 +59,7 @@ object DnsPicker {
         "209.85.", "108.177.", "172.253.", "192.178.", "216.239.", "66.249.", "142.247.",
     )
 
-    private fun query(server: String, name: String): Pair<List<String>, Long>? {
+    fun query(server: String, name: String): Pair<List<String>, Long>? {
         return try {
             val id = Random().nextInt(0xFFFF)
             val out = java.io.ByteArrayOutputStream()
@@ -124,6 +129,15 @@ object DnsPicker {
             total += ms
         }
         return total
+    }
+
+    /** Первый публичный IPv4-адрес для имени через указанный DNS (две попытки), либо null. */
+    fun resolveA(server: String, name: String): String? {
+        val ips = (query(server, name) ?: query(server, name))?.first ?: return null
+        return ips.firstOrNull { ip ->
+            !(ip.startsWith("0.") || ip.startsWith("127.") || ip.startsWith("10.") || ip.startsWith("192.168.") ||
+                ip.startsWith("169.254."))
+        }
     }
 
     private fun scoreRetry(server: String): Long? = score(server) ?: score(server)
