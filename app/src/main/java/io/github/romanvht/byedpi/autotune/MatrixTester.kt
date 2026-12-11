@@ -38,6 +38,7 @@ object MatrixTester {
         proxyPort: Int,
         isCancelled: () -> Boolean,
         onProgress: (String) -> Unit,
+        onStep: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): List<Cell> {
         if (commands.isEmpty() || dnsList.isEmpty() || hosts.isEmpty()) return emptyList()
 
@@ -54,8 +55,10 @@ object MatrixTester {
 
         // 2. Для каждой стратегии поднимаем ciadpi и гоняем все DNS.
         val cells = mutableListOf<Cell>()
+        onStep(0, commands.size)
         for ((index, command) in commands.withIndex()) {
             if (isCancelled()) break
+            onStep(index, commands.size)
             onProgress("Пары стратегия × DNS: стратегия ${index + 1} из ${commands.size}")
             val cfg = runCatching { testConfiguration(app, command, proxyHost, proxyPort) }.getOrNull() ?: continue
             val host = when (cfg.host) {
@@ -92,6 +95,7 @@ object MatrixTester {
                 }
             }
         }
+        onStep(commands.size, commands.size)
         return cells
     }
 

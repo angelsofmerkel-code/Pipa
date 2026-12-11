@@ -38,6 +38,11 @@ object AutoTuner {
     @Volatile var progress: String = ""
         private set
 
+    @Volatile var stepDone: Int = 0
+        private set
+    @Volatile var stepTotal: Int = 0
+        private set
+
     val isBusy: Boolean get() = running.get()
 
     fun cancel() {
@@ -61,6 +66,8 @@ object AutoTuner {
             status(app, "Ошибка подбора: ${e.message}")
         } finally {
             progress = ""
+            stepDone = 0
+            stepTotal = 0
             if (wasRunning) {
                 try {
                     ServiceManager.restart(app, mode)
@@ -123,6 +130,8 @@ object AutoTuner {
             round++
             val resolved = candidates.map { it.replace("{sni}", "\"$sni\"") }
             progress = "Раунд $round: тестирую ${resolved.size} стратегий…"
+            stepDone = 0
+            stepTotal = 0
             val ranked = stage1(app, sni, candidates)
             if (cancelled) return Outcome.CANCELLED
             if (ranked == null) {
@@ -143,6 +152,7 @@ object AutoTuner {
                 val cells = MatrixTester.run(
                     app, shortlist, dnsForMatrix, hosts, cfg.host, cfg.port,
                     isCancelled = { cancelled }, onProgress = { progress = "Раунд $round. $it" },
+                    onStep = { d, t -> stepDone = d; stepTotal = t },
                 )
                 allCells += cells
             }

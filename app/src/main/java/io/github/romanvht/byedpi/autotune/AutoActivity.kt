@@ -1,8 +1,7 @@
 package io.github.romanvht.byedpi.autotune
 
-import android.animation.ObjectAnimator
-import android.animation.ValueAnimator
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -11,9 +10,9 @@ import android.net.VpnService
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
-import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Button
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -46,7 +45,8 @@ class AutoActivity : AppCompatActivity() {
     private lateinit var info: TextView
     private lateinit var toggleBtn: Button
     private lateinit var stopBtn: Button
-    private val animators = mutableListOf<ObjectAnimator>()
+    private lateinit var bar: ProgressBar
+    private lateinit var barLabel: TextView
     private var styledRunning: Boolean? = null
 
     private enum class Style { NORMAL, ON, OFF, DANGER }
@@ -75,25 +75,39 @@ class AutoActivity : AppCompatActivity() {
         val pad = dp(24f).toInt()
 
         // ---------- левая колонка: логотип + статус ----------
-        val logoSize = dp(260f).toInt()
+        val logoSize = dp(150f).toInt()
         val logo = ImageView(this).apply {
             setImageResource(R.drawable.pipafuck_logo)
             scaleType = ImageView.ScaleType.FIT_CENTER
             layoutParams = LinearLayout.LayoutParams(logoSize, logoSize)
         }
-        setupLogoAnimation(logo)
         val titleText = TextView(this).apply {
             text = "PipaFuck v2.0"
-            textSize = 32f
+            textSize = 26f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(0, pad / 2, 0, pad / 3)
         }
         info = TextView(this).apply {
-            textSize = 16f
+            textSize = 15f
             setTextColor(c("#D6C9F0"))
             setLineSpacing(0f, 1.15f)
+        }
+        barLabel = TextView(this).apply {
+            textSize = 14f
+            setTextColor(c("#E9DDFF"))
+            visibility = android.view.View.GONE
+            setPadding(0, 0, 0, dp(4f).toInt())
+        }
+        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            visibility = android.view.View.GONE
+            progressTintList = ColorStateList.valueOf(c("#B14BFF"))
+            progressBackgroundTintList = ColorStateList.valueOf(c("#2B1659"))
+            indeterminateTintList = ColorStateList.valueOf(c("#B14BFF"))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10f).toInt())
+                .also { it.bottomMargin = dp(10f).toInt() }
         }
         val left = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -101,11 +115,13 @@ class AutoActivity : AppCompatActivity() {
             setPadding(pad, pad, pad, pad)
             addView(logo)
             addView(titleText)
+            addView(barLabel)
+            addView(bar)
             addView(info)
         }
 
         // ---------- правая колонка: кнопки ----------
-        toggleBtn = styled("", Style.OFF, 24f) { toggle() }
+        toggleBtn = styled("", Style.OFF, 20f) { toggle() }
         val quick = styled("Подобрать стратегию (быстро)", Style.NORMAL) { startTune(false) }
         val full = styled("Полный перебор стратегий × DNS", Style.NORMAL) { startTune(true) }
         stopBtn = styled("Остановить подбор", Style.DANGER) { AutoTuner.cancel() }
@@ -145,35 +161,10 @@ class AutoActivity : AppCompatActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        animators.forEach { it.start() }
-    }
-
-    override fun onPause() {
-        animators.forEach { it.cancel() }
-        super.onPause()
-    }
-
-    // ---------- анимация логотипа: «полёт на метле» — плавание, наклон и пульсация ----------
-    private fun setupLogoAnimation(logo: ImageView) {
-        fun anim(prop: String, from: Float, to: Float, ms: Long) =
-            ObjectAnimator.ofFloat(logo, prop, from, to).apply {
-                duration = ms
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.REVERSE
-                interpolator = AccelerateDecelerateInterpolator()
-            }
-        animators += anim("translationY", -dp(12f), dp(12f), 2300)
-        animators += anim("rotation", -4f, 4f, 2900)
-        animators += anim("scaleX", 0.96f, 1.05f, 1900)
-        animators += anim("scaleY", 0.96f, 1.05f, 1900)
-    }
-
     // ---------- стильные кнопки ----------
     private fun shape(c1: String, c2: String, stroke: String, strokeDp: Float) =
         GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(c(c1), c(c2))).apply {
-            cornerRadius = dp(20f)
+            cornerRadius = dp(14f)
             setStroke(dp(strokeDp).toInt(), c(stroke))
         }
 
@@ -202,7 +193,7 @@ class AutoActivity : AppCompatActivity() {
         }
     }
 
-    private fun styled(label: String, style: Style, size: Float = 19f, onClick: () -> Unit) = Button(this).apply {
+    private fun styled(label: String, style: Style, size: Float = 16f, onClick: () -> Unit) = Button(this).apply {
         text = label
         textSize = size
         setAllCaps(false)
@@ -211,10 +202,10 @@ class AutoActivity : AppCompatActivity() {
         isFocusable = true
         gravity = Gravity.CENTER
         stateListAnimator = null
-        minimumHeight = dp(64f).toInt()
-        setPadding(dp(24f).toInt(), dp(14f).toInt(), dp(24f).toInt(), dp(14f).toInt())
+        minimumHeight = dp(46f).toInt()
+        setPadding(dp(20f).toInt(), dp(8f).toInt(), dp(20f).toInt(), dp(8f).toInt())
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            .also { it.topMargin = dp(12f).toInt() }
+            .also { it.topMargin = dp(8f).toInt() }
         applyStyle(this, style)
         setOnFocusChangeListener { v, hasFocus ->
             v.animate().scaleX(if (hasFocus) 1.04f else 1f).scaleY(if (hasFocus) 1.04f else 1f).setDuration(120).start()
@@ -254,6 +245,32 @@ class AutoActivity : AppCompatActivity() {
         if (styledRunning != on) {
             applyStyle(toggleBtn, if (on) Style.ON else Style.OFF)
             styledRunning = on
+        }
+        if (busy) {
+            val done = t.strategies.count { it.isCompleted }
+            val total = t.strategies.size
+            when {
+                t.isRunning && total > 0 -> {
+                    bar.isIndeterminate = false
+                    bar.progress = done * 100 / total
+                    barLabel.text = "Тест стратегий: $done из $total (${bar.progress}%)"
+                }
+                AutoTuner.stepTotal > 0 -> {
+                    bar.isIndeterminate = false
+                    val pct = AutoTuner.stepDone * 100 / AutoTuner.stepTotal
+                    bar.progress = pct
+                    barLabel.text = "Пары стратегия × DNS: ${AutoTuner.stepDone} из ${AutoTuner.stepTotal} ($pct%)"
+                }
+                else -> {
+                    bar.isIndeterminate = true
+                    barLabel.text = AutoTuner.progress.ifEmpty { "Подготовка…" }
+                }
+            }
+            bar.visibility = android.view.View.VISIBLE
+            barLabel.visibility = android.view.View.VISIBLE
+        } else {
+            bar.visibility = android.view.View.GONE
+            barLabel.visibility = android.view.View.GONE
         }
         stopBtn.visibility = if (busy) android.view.View.VISIBLE else android.view.View.GONE
     }
