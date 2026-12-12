@@ -129,6 +129,7 @@ object ProblemTuner {
             )
         }
 
+        AutoTuner.rememberBest(app, best.command, best.dns)
         if (base != null && !improved(problem, best.r, base.r)) {
             AutoTuner.status(
                 app,
@@ -142,14 +143,13 @@ object ProblemTuner {
             return AutoTuner.Outcome.NO_GOOD
         }
 
-        prefs.edit(commit = true) {
-            putString("byedpi_cmd_args", best.command)
-            putBoolean("byedpi_enable_cmd_settings", true)
-            putString("dns_ip", best.dns)
-            putLong(AutoKeys.LAST_TUNE, System.currentTimeMillis())
-        }
+        val applied = AutoTuner.applyPair(app, best.command, best.dns)
         val before = base?.let { describe(problem, it.r) } ?: "нет замера"
-        AutoTuner.status(app, "$title: было [$before] → стало [${describe(problem, best.r)}], DNS ${best.dns}")
+        AutoTuner.status(
+            app,
+            "$title: " + (if (applied) "ПРИМЕНЕНО" else "НЕ УДАЛОСЬ ПРИМЕНИТЬ") +
+                " — было [$before] → стало [${describe(problem, best.r)}], DNS ${best.dns}"
+        )
         return AutoTuner.Outcome.SWITCHED
     }
 }

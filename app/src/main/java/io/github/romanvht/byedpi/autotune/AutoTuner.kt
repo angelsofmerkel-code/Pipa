@@ -2,7 +2,9 @@ package io.github.romanvht.byedpi.autotune
 
 import android.content.Context
 import androidx.core.content.edit
+import io.github.romanvht.byedpi.data.AppStatus
 import io.github.romanvht.byedpi.data.StrategyResult
+import io.github.romanvht.byedpi.services.appStatus
 import io.github.romanvht.byedpi.services.NativeEngine
 import io.github.romanvht.byedpi.services.ServiceManager
 import io.github.romanvht.byedpi.services.TestService
@@ -65,7 +67,7 @@ object AutoTuner {
         val app = context.applicationContext
         val prefs = app.getPreferences()
         val mode = prefs.mode()
-        val wasRunning = NativeEngine.running(app) != null
+        val wasRunning = NativeEngine.running(app) != null || appStatus.first == AppStatus.Running
         var outcome = Outcome.FAILED
         try {
             outcome = block(app)
@@ -255,12 +257,10 @@ object AutoTuner {
                 status(app, "Ничего подходящего ($rounds)")
                 return Outcome.NO_GOOD
             }
-            prefs.edit(commit = true) {
-                putString("byedpi_cmd_args", stage1Best.command)
-                putBoolean("byedpi_enable_cmd_settings", true)
-                putLong(AutoKeys.LAST_TUNE, System.currentTimeMillis())
-            }
-            status(app, "Выбрана стратегия ${stage1Best.successPercentage}% (DNS не проверялся), $rounds")
+            rememberBest(app, stage1Best.command, currentDns)
+            val ok = applyPair(app, stage1Best.command, currentDns)
+            status(app, (if (ok) "Применена" else "НЕ УДАЛОСЬ применить") +
+                " стратегия ${stage1Best.successPercentage}% (DNS не проверялся), $rounds")
             return Outcome.SWITCHED
         }
 
@@ -270,25 +270,49 @@ object AutoTuner {
             return Outcome.NO_GOOD
         }
 
+        rememberBest(app, best.command, best.dns)
         val unreachable = hosts.size - reach(allCells + finalCells)
         val ceilingNote = if (unreachable > 0) ", недоступных сайтов: $unreachable" else ""
-
         val cur = measured.firstOrNull { it.command == currentCmd && it.dns == currentDns }
-        if (cur != null && eff(cur, r) >= bestEffFinal && cur.avgMs <= best.avgMs * 115 / 100) {
-            status(app, "Текущая пара остаётся лучшей: ${eff(cur, r)}% ($rounds$ceilingNote)")
-            prefs.edit { putLong(AutoKeys.LAST_TUNE, System.currentTimeMillis()) }
+        val was = cur?.let { "было ${eff(it, r)}%" } ?: "текущая пара не проверялась"
+
+        if (best.command == currentCmd && best.dns == currentDns) {
+            status(app, "Текущая пара и есть лучшая: $bestEffFinal% ($rounds$ceilingNote)")
             return Outcome.KEPT
         }
 
-        prefs.edit(commit = true) {
-            putString("byedpi_cmd_args", best.command)
-            putBoolean("byedpi_enable_cmd_settings", true)
-            putString("dns_ip", best.dns)
-            putLong(AutoKeys.LAST_TUNE, System.currentTimeMillis())
-        }
+        val ok = applyPair(app, best.command, best.dns)
         val tail = if (bestEffFinal < TARGET) ", цель $TARGET% не достигнута" else ""
-        status(app, "Выбрано: $bestEffFinal% (${best.ok}/${best.total}), DNS ${best.dns}, ${best.avgMs} мс; $rounds$ceilingNote$tail")
+        status(
+            app,
+            (if (ok) "ПРИМЕНЕНО" else "НЕ УДАЛОСЬ ПРИМЕНИТЬ") +
+                ": $bestEffFinal% (${best.ok}/${best.total}), $was; DNS ${best.dns}, ${best.avgMs} мс; $rounds$ceilingNote$tail"
+        )
         return Outcome.SWITCHED
+    }
+
+    /** Запоминает лучшую найденную пару — её можно применить кнопкой, даже если автоприменение не сработало. */
+    fun rememberBest(app: Context, command: String, dns: String) {
+        app.getPreferences().edit(commit = true) {
+            putString(AutoKeys.BEST_CMD, command)
+            putString(AutoKeys.BEST_DNS, dns)
+        }
+    }
+
+    /** Записывает стратегию и DNS в настройки и проверяет, что они действительно сохранились (3 попытки). */
+    fun applyPair(app: Context, command: String, dns: String): Boolean {
+        val prefs = app.getPreferences()
+        repeat(3) {
+            prefs.edit(commit = true) {
+                putString("byedpi_cmd_args", command)
+                putBoolean("byedpi_enable_cmd_settings", true)
+                putString("dns_ip", dns)
+                putLong(AutoKeys.LAST_TUNE, System.currentTimeMillis())
+            }
+            if (prefs.getCmdArgs() == command && prefs.getStringNotNull("dns_ip", "") == dns) return true
+            Thread.sleep(300)
+        }
+        return false
     }
 
     fun status(context: Context, text: String) {

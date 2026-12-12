@@ -45,6 +45,7 @@ class AutoActivity : AppCompatActivity() {
     private lateinit var info: TextView
     private lateinit var toggleBtn: Button
     private lateinit var stopBtn: Button
+    private lateinit var applyBtn: Button
     private lateinit var bar: ProgressBar
     private lateinit var barLabel: TextView
     private var styledRunning: Boolean? = null
@@ -125,6 +126,8 @@ class AutoActivity : AppCompatActivity() {
         val quick = styled("Подобрать стратегию (быстро)", Style.NORMAL) { startTune(false) }
         val full = styled("Полный перебор стратегий × DNS", Style.NORMAL) { startTune(true) }
         stopBtn = styled("Остановить подбор", Style.DANGER) { AutoTuner.cancel() }
+        applyBtn = styled("Применить лучшую найденную пару", Style.OFF) { applyBest() }
+        applyBtn.visibility = android.view.View.GONE
         val problemsLabel = TextView(this).apply {
             text = "Если после подбора есть проблемы с YouTube:"
             textSize = 14f
@@ -142,7 +145,7 @@ class AutoActivity : AppCompatActivity() {
         val right = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
-            listOf(toggleBtn, quick, full, stopBtn, problemsLabel, pForever, pStutter, pHighQ, dnsBtn, listBtn, adv)
+            listOf(toggleBtn, applyBtn, quick, full, stopBtn, problemsLabel, pForever, pStutter, pHighQ, dnsBtn, listBtn, adv)
                 .forEach { addView(it) }
         }
 
@@ -247,6 +250,17 @@ class AutoActivity : AppCompatActivity() {
                 java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(lf))
         )
         sb.appendLine("Последний подбор: ${prefs.getString(AutoKeys.LAST_STATUS, "ещё не было")}")
+        val bestCmd = prefs.getString(AutoKeys.BEST_CMD, null)
+        val bestDns = prefs.getString(AutoKeys.BEST_DNS, null)
+        val notApplied = bestCmd != null && bestDns != null &&
+            (bestCmd != prefs.getCmdArgs() || bestDns != prefs.getStringNotNull("dns_ip", ""))
+        if (bestCmd != null && bestDns != null) {
+            sb.appendLine(
+                if (notApplied) "⚠ Лучшая найденная пара НЕ применена (DNS $bestDns) — нажмите «Применить»"
+                else "✔ Лучшая найденная пара применена"
+            )
+        }
+        applyBtn.visibility = if (notApplied && !busy) android.view.View.VISIBLE else android.view.View.GONE
         val matrix = prefs.getString(AutoKeys.MATRIX, "") ?: ""
         if (matrix.isNotEmpty()) sb.appendLine("Лучшие пары:\n$matrix")
         info.text = sb.toString()
@@ -311,6 +325,25 @@ class AutoActivity : AppCompatActivity() {
         Toast.makeText(
             this,
             if (full) "Полный перебор запущен. Это может занять 15–30 минут" else "Подбор запущен. Это займёт несколько минут",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
+    private fun applyBest() {
+        if (TestService.isRunning || AutoTuner.isBusy) {
+            Toast.makeText(this, "Дождитесь окончания подбора", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val prefs = getPreferences()
+        val cmd = prefs.getString(AutoKeys.BEST_CMD, null)
+        val dns = prefs.getString(AutoKeys.BEST_DNS, null)
+        if (cmd == null || dns == null) return
+        val ok = AutoTuner.applyPair(applicationContext, cmd, dns)
+        if (ok && running()) ServiceManager.restart(applicationContext, prefs.mode())
+        AutoTuner.status(applicationContext, if (ok) "Лучшая пара применена вручную (DNS $dns)" else "Не удалось сохранить настройки")
+        Toast.makeText(
+            this,
+            if (ok) (if (running()) "Применено, обход перезапускается" else "Применено. Включите обход") else "Не удалось сохранить настройки",
             Toast.LENGTH_LONG
         ).show()
     }

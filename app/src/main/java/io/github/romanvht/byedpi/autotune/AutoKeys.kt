@@ -9,5 +9,7 @@ object AutoKeys {
     const val NEXT_TRY = "auto_next_try"
     const val REMOTE_COUNT = "auto_remote_count"
     const val MATRIX = "auto_last_matrix"
+    const val BEST_CMD = "auto_best_cmd"
+    const val BEST_DNS = "auto_best_dns"
     const val LAST_STATUS = "auto_last_status"
 }
